@@ -1,4 +1,8 @@
 
+run: main
+	rm -rf build
+	./targetpypypypy-c basic.py
+
 main: pypy/README.rst targetpypypypy.py
 	pypy pypy/rpython/bin/rpython --opt=2 targetpypypypy
 
