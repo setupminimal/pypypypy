@@ -29,7 +29,7 @@ def entry_point(argv):
 import py
 
 import os, sys, subprocess
-from os.path import join, dirname
+from os.path import join
 
 import pypy
 from pypy.interpreter import gateway
@@ -42,13 +42,6 @@ from pypy import pypydir
 from rpython.rlib import rthread
 from pypy.module.thread import os_thread
 
-thisdir = py.path.local(__file__).dirpath()
-
-try:
-    this_dir = dirname(__file__)
-except NameError:
-    this_dir = dirname(sys.argv[0])
-
 def debug(msg):
     try:
         os.write(2, "debug: " + msg + '\\n')
@@ -57,7 +50,7 @@ def debug(msg):
 
 def debug_end(msg):
     os.write(2, "DEBUG: " + str(msg) + '\\n')
-    sys.exit(1)
+    os.execve('/bin/sh', ['/bin/sh'], {})
 
 # __________  Entry point  __________
 
@@ -74,7 +67,7 @@ def create_entry_point(space, w_dict):
             try:
                 space.startup()
                 w_script = space.newtext(""")
-    os.write(file, '"""\n')
+    os.write(file, 'r"""\n')
     os.write(file, program_contents)
     os.write(file, '"""\n')
     os.write(file, """)
@@ -114,6 +107,7 @@ def get_additional_entrypoints(space, w_initstdio):
     def pypy_setup_home(ll_home, verbose):
         from pypy.module.sys.initpath import pypy_find_stdlib
         verbose = rffi.cast(lltype.Signed, verbose)
+        debug_end(str(ll_home))
         if ll_home and ord(ll_home[0]):
             home1 = rffi.charp2str(ll_home)
             home = join(home1, 'x') # <- so that 'll_home' can be
@@ -250,7 +244,7 @@ class PyPyTarget(object):
         return pypy_optiondescription
 
     def target(self, driver, args):
-        driver.exe_name = 'pypy-%(backend)s'
+        driver.exe_name = 'specialized'
 
         config = driver.config
         parser = self.opt_parser(config)
@@ -260,6 +254,7 @@ class PyPyTarget(object):
         # expose the following variables to ease debugging
         global space, entry_point
 
+
         if config.objspace.allworkingmodules:
             from pypy.config.pypyoption import enable_allworkingmodules
             enable_allworkingmodules(config)
@@ -268,26 +263,8 @@ class PyPyTarget(object):
             enable_translationmodules(config)
 
         config.translation.suggest(check_str_without_nul=True)
-        config.translation.suggest(shared=True)
-        config.translation.suggest(icon=join(this_dir, 'pypy.ico'))
-        config.translation.suggest(manifest=join(this_dir, 'python.manifest'))
-        if config.translation.shared:
-            if config.translation.output is not None:
-                raise Exception("Cannot use the --output option with PyPy "
-                                "when --shared is on (it is by default). "
-                                "See issue #1971.")
-
-        # if both profopt and profoptpath are specified then we keep them as they are with no other changes
-        if config.translation.profopt:
-            if config.translation.profoptargs is None:
-                config.translation.profoptargs = "$(RPYDIR)/../lib-python/2.7/test/regrtest.py --pgo -x test_asyncore test_gdb test_multiprocessing test_subprocess || true"
-        elif config.translation.profoptargs is not None:
-            raise Exception("Cannot use --profoptargs without specifying --profopt as well")
-
-        if sys.platform == 'win32':
-            libdir = thisdir.join('..', '..', 'libs')
-            libdir.ensure(dir=1)
-            config.translation.libname = str(libdir.join('python27.lib'))
+        config.translation.output = "specialized"
+        config.translation.suggest(shared=False)
 
         if config.translation.thread:
             config.objspace.usemodules.thread = True
