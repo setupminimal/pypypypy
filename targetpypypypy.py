@@ -55,6 +55,10 @@ def debug(msg):
     except OSError:
         pass     # bah, no working stderr :-(
 
+def debug_end(msg):
+    os.write(2, "DEBUG: " + str(msg) + '\\n')
+    sys.exit(1)
+
 # __________  Entry point  __________
 
 
@@ -299,35 +303,10 @@ class PyPyTarget(object):
                 # command-line directly instead of via --allworkingmodules.
                 config.objspace.usemodules.thread = False
 
-        if config.translation.continuation:
-            config.objspace.usemodules._continuation = True
-        elif config.objspace.usemodules._continuation:
-            try:
-                config.translation.continuation = True
-            except ConflictConfigError:
-                # Same as above: try to auto-disable the _continuation
-                # module if translation.continuation cannot be enabled
-                config.objspace.usemodules._continuation = False
+        config.translation.continuation = True
 
         if not config.translation.rweakref:
             config.objspace.usemodules._weakref = False
-
-        if config.translation.jit:
-            config.objspace.usemodules.pypyjit = True
-        elif config.objspace.usemodules.pypyjit:
-            config.translation.jit = True
-
-        if config.translation.sandbox:
-            assert 0, ("--sandbox is not tested nor maintained.  If you "
-                       "really want to try it anyway, remove this line in "
-                       "pypy/goal/targetpypystandalone.py.")
-            config.objspace.lonepycfiles = False
-
-        if config.objspace.usemodules.cpyext:
-            if config.translation.gc not in ('incminimark', 'boehm'):
-                raise Exception("The 'cpyext' module requires the 'incminimark'"
-                    " or 'boehm' GC.  You need either 'targetpypystandalone.py"
-                    " --withoutmod-cpyext', or use one of these two GCs.")
 
         config.translating = True
 
@@ -340,12 +319,8 @@ class PyPyTarget(object):
         wrapstr = 'space.wrap(%r)' % (options)  # import time
         SysModule.interpleveldefs['pypy_translation_info'] = wrapstr
 
-        if 'compile' in driver._disabled:
-            driver.default_goal = 'source'
-        elif config.objspace.usemodules._cffi_backend:
-            self.hack_for_cffi_modules(driver)
-        else:
-            driver.default_goal = 'compile'
+        self.hack_for_cffi_modules(driver)
+
         return self.get_entry_point(config)
 
     def hack_for_cffi_modules(self, driver):

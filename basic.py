@@ -1,4 +1,4 @@
 x = 2 + 3
 
-print("Foo")
+print("\n\nFoo")
 print(x)
