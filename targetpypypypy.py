@@ -59,38 +59,13 @@ def debug(msg):
 
 
 def create_entry_point(space, w_dict):
-    if w_dict is not None: # for tests
-        w_entry_point = space.getitem(w_dict, space.newtext('entry_point'))
-        w_run_toplevel = space.getitem(w_dict, space.newtext('run_toplevel'))
-        w_initstdio = space.getitem(w_dict, space.newtext('initstdio'))
-        withjit = space.config.objspace.usemodules.pypyjit
-        hashfunc = space.config.objspace.hash
-    else:
-        w_initstdio = space.appexec([], \"\"\"():
-            return lambda unbuffered: None
-        \"\"\")
+    w_entry_point = space.getitem(w_dict, space.newtext('entry_point'))
+    w_run_toplevel = space.getitem(w_dict, space.newtext('run_toplevel'))
+    w_initstdio = space.getitem(w_dict, space.newtext('initstdio'))
+    withjit = space.config.objspace.usemodules.pypyjit
+    hashfunc = space.config.objspace.hash
 
     def entry_point(argv):
-        if withjit:
-            from rpython.jit.backend.hlinfo import highleveljitinfo
-            highleveljitinfo.sys_executable = argv[0]
-
-        if hashfunc == "siphash24":
-            from rpython.rlib import rsiphash
-            rsiphash.enable_siphash24()
-
-        #debug("entry point starting")
-        #for arg in argv:
-        #    debug(" argv -> " + arg)
-        if len(argv) > 2 and argv[1] == '--heapsize':
-            # Undocumented option, handled at interp-level.
-            # It has silently no effect with some GCs.
-            # It works in Boehm and in the semispace or generational GCs
-            # (but see comments in semispace.py:set_max_heap_size()).
-            # At the moment this option exists mainly to support sandboxing.
-            from rpython.rlib import rgc
-            rgc.set_max_heap_size(int(argv[2]))
-            argv = argv[:1] + argv[3:]
         try:
             try:
                 space.startup()
@@ -103,7 +78,6 @@ def create_entry_point(space, w_dict):
                 w_argv = space.newlist([space.newtext("-c"), w_script])
                 w_exitcode = space.call_function(w_entry_point, w_executable, w_argv)
                 exitcode = space.int_w(w_exitcode)
-                # TODO actually call the new script
             except OperationError as e:
                 debug("OperationError:")
                 debug(" operror-type: " + e.w_type.getname(space))
@@ -117,7 +91,7 @@ def create_entry_point(space, w_dict):
                 debug(" operror-type: " + e.w_type.getname(space))
                 debug(" operror-value: " + space.text_w(space.str(e.get_w_value(space))))
                 return 1
-        return 0
+        return exitcode
 
     return entry_point, get_additional_entrypoints(space, w_initstdio)
 

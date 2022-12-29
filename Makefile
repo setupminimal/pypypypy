@@ -2,6 +2,8 @@
 run: main
 	rm -rf build
 	./targetpypypypy-c basic.py
+	cd build; pypy ../pypy/rpython/bin/rpython --opt=2 targetspecialized
+	cd build; ./pypy-c
 
 main: pypy/README.rst targetpypypypy.py
 	pypy pypy/rpython/bin/rpython --opt=2 targetpypypypy
