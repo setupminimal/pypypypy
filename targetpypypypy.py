@@ -227,14 +227,11 @@ class PyPyTarget(object):
         return parser
 
     def handle_config(self, config, translateconfig):
-        if (not translateconfig.help and
-            translateconfig._cfgimpl_value_owners['opt'] == 'default'):
-            raise Exception("You have to specify the --opt level.\\n"
-                    "Try --opt=2 or --opt=jit, or equivalently -O2 or -Ojit .")
         self.translateconfig = translateconfig
-        # set up the objspace optimizations based on the --opt argument
+        self.translateconfig.opt = '2'
+        # set up the objspace optimizations to '2'
         from pypy.config.pypyoption import set_pypy_opt_level
-        set_pypy_opt_level(config, translateconfig.opt)
+        set_pypy_opt_level(config, '2')
 
     def print_help(self, config):
         self.opt_parser(config).print_help()
@@ -255,30 +252,12 @@ class PyPyTarget(object):
         global space, entry_point
 
 
-        if config.objspace.allworkingmodules:
-            from pypy.config.pypyoption import enable_allworkingmodules
-            enable_allworkingmodules(config)
-        if config.objspace.translationmodules:
-            from pypy.config.pypyoption import enable_translationmodules
-            enable_translationmodules(config)
-
+        from pypy.config.pypyoption import enable_allworkingmodules
+        enable_allworkingmodules(config)
         config.translation.suggest(check_str_without_nul=True)
         config.translation.output = "specialized"
         config.translation.suggest(shared=False)
-
-        if config.translation.thread:
-            config.objspace.usemodules.thread = True
-        elif config.objspace.usemodules.thread:
-            try:
-                config.translation.thread = True
-            except ConflictConfigError:
-                # If --allworkingmodules is given, we reach this point
-                # if threads cannot be enabled (e.g. they conflict with
-                # something else).  In this case, we can try setting the
-                # usemodules.thread option to False again.  It will
-                # cleanly fail if that option was set to True by the
-                # command-line directly instead of via --allworkingmodules.
-                config.objspace.usemodules.thread = False
+        config.translation.thread = True
 
         config.translation.continuation = True
 
@@ -332,8 +311,6 @@ class PyPyTarget(object):
 
     def get_gchooks(self):
         from pypy.module.gc.hook import LowLevelGcHooks
-        if self.space is None:
-            raise Exception("get_gchooks must be called after get_entry_point")
         return self.space.fromcache(LowLevelGcHooks)
 
     def get_entry_point(self, config):
