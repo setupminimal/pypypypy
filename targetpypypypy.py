@@ -19,7 +19,7 @@ from pypy.module.thread import os_thread
 
 def debug(msg):
     try:
-        os.write(2, "debug: " + msg + '\\n')
+        os.write(2, "debug: " + msg + '\n')
     except OSError:
         pass     # bah, no working stderr :-(
 
@@ -42,6 +42,8 @@ def create_entry_point(space, w_dict):
             print("You must supply a file name")
             return 1
 
+        debug('Got filename')
+
         program_contents = ""
 
         in_file = os.open(filename, os.O_RDONLY, 0777)
@@ -52,10 +54,14 @@ def create_entry_point(space, w_dict):
             program_contents += read
         os.close(in_file)
 
+        debug('Read file')
+
         # Prepare a version of pypy that only executes
         # the target file
         os.mkdir('build')
         file = os.open('build/targetspecialized.py', os.O_RDWR | os.O_CREAT, 0777)
+
+        debug('Writing')
 
         os.write(file, """
 import py
@@ -369,13 +375,23 @@ PyPyTarget().interface(globals())
 
         os.close(file)
 
+        debug('switching dir')
         # Use pypy to interpret rpython, translating that target
         os.chdir('build')
 
+        space.startup()
+
+        w_script = space.newtext(r"""
+import sys, os
+sys.path.insert(0, '../pypy')
+from rpython.translator.goal.translate import main
+
+print("Starting RPython ...")
+main(args=['--opt=2', 'targetspecialized'])
+        """)
         w_executable = space.newtext("pypy")
-        w_argv = space.newlist([space.newtext('../pypy/rpython/bin/rpython'), space.newtext('--opt=2'), space.newtext('targetspecialized')])
-        w_exitcode = space.call_function(w_entry_point, w_executable, w_argv)
-        exitcode = space.int_w(w_exitcode)
+        w_argv = space.newlist([space.newtext('-c'), w_script])
+        space.call_function(w_entry_point, w_executable, w_argv)
 
         os.chdir('..')
 
@@ -563,7 +579,7 @@ class PyPyTarget(object):
         wrapstr = 'space.wrap(%r)' % (options)  # import time
         SysModule.interpleveldefs['pypy_translation_info'] = wrapstr
 
-        self.hack_for_cffi_modules(driver)
+        #self.hack_for_cffi_modules(driver)
 
         return self.get_entry_point(config)
 
