@@ -4,6 +4,10 @@ import sys
 import os
 import py
 
+import tempfile, shutil
+
+import random
+
 from os.path import join
 
 import pypy
@@ -58,8 +62,11 @@ def create_entry_point(space, w_dict):
 
         # Prepare a version of pypy that only executes
         # the target file
-        os.mkdir('build')
-        file = os.open('build/targetspecialized.py', os.O_RDWR | os.O_CREAT, 0777)
+        #r = random.randint(1,1000)
+        dir = os.path.join(tempfile.gettempdir(), 'pypypypy-temp')
+        debug("Temp file: " + dir)
+        os.mkdir(dir)
+        file = os.open(os.path.join(dir, 'targetspecialized.py'), os.O_RDWR | os.O_CREAT, 0777)
 
         debug('Writing')
 
@@ -312,34 +319,7 @@ class PyPyTarget(object):
         wrapstr = 'space.wrap(%r)' % (options)  # import time
         SysModule.interpleveldefs['pypy_translation_info'] = wrapstr
 
-        self.hack_for_cffi_modules(driver)
-
         return self.get_entry_point(config)
-
-    def hack_for_cffi_modules(self, driver):
-        # HACKHACKHACK
-        # ugly hack to modify target goal from compile_* to build_cffi_imports
-        # this should probably get cleaned up and merged with driver.create_exe
-        from rpython.tool.runsubprocess import run_subprocess
-        from rpython.translator.driver import taskdef
-        import types
-
-        compile_goal, = driver.backend_select_goals(['compile'])
-        @taskdef([compile_goal], "Create cffi bindings for modules")
-        def task_build_cffi_imports(self):
-            ''' Use cffi to compile cffi interfaces to modules'''
-            filename = join(pypydir, '..', 'lib_pypy', 'pypy_tools',
-                                   'build_cffi_imports.py')
-            argv = [filename,]
-            exe_name = py.path.local(driver.c_entryp)
-            status, out, err = run_subprocess(str(exe_name), argv)
-            sys.stdout.write(out)
-            sys.stderr.write(err)
-            # otherwise, ignore errors
-        driver.task_build_cffi_imports = types.MethodType(task_build_cffi_imports, driver)
-        driver.tasks['build_cffi_imports'] = driver.task_build_cffi_imports, [compile_goal]
-        driver.default_goal = 'build_cffi_imports'
-        # HACKHACKHACK end
 
     def jitpolicy(self, driver):
         from pypy.module.pypyjit.policy import PyPyJitPolicy
@@ -376,14 +356,17 @@ PyPyTarget().interface(globals())
         os.close(file)
 
         debug('switching dir')
+        # TODO copy dir out of zip manually
+        os.system("cp -R pypy " + dir)
+        current_dir = os.path.abspath('.')
         # Use pypy to interpret rpython, translating that target
-        os.chdir('build')
+        os.chdir(dir)
 
         space.startup()
 
         w_script = space.newtext(r"""
 import sys, os
-sys.path.insert(0, '../pypy')
+sys.path.insert(0, 'pypy')
 from rpython.translator.goal.translate import main
 
 print("Starting RPython ...")
@@ -393,7 +376,11 @@ main(args=['--opt=2', 'targetspecialized'])
         w_argv = space.newlist([space.newtext('-c'), w_script])
         space.call_function(w_entry_point, w_executable, w_argv)
 
-        os.chdir('..')
+        # TODO copy manually
+        os.system("cp specialized " + current_dir)
+
+        os.chdir(current_dir)
+        os.rmdir(dir)
 
         return 0
     return entry_point, get_additional_entrypoints(space, w_initstdio)
@@ -579,34 +566,7 @@ class PyPyTarget(object):
         wrapstr = 'space.wrap(%r)' % (options)  # import time
         SysModule.interpleveldefs['pypy_translation_info'] = wrapstr
 
-        #self.hack_for_cffi_modules(driver)
-
         return self.get_entry_point(config)
-
-    def hack_for_cffi_modules(self, driver):
-        # HACKHACKHACK
-        # ugly hack to modify target goal from compile_* to build_cffi_imports
-        # this should probably get cleaned up and merged with driver.create_exe
-        from rpython.tool.runsubprocess import run_subprocess
-        from rpython.translator.driver import taskdef
-        import types
-
-        compile_goal, = driver.backend_select_goals(['compile'])
-        @taskdef([compile_goal], "Create cffi bindings for modules")
-        def task_build_cffi_imports(self):
-            ''' Use cffi to compile cffi interfaces to modules'''
-            filename = join(pypydir, '..', 'lib_pypy', 'pypy_tools',
-                                   'build_cffi_imports.py')
-            argv = [filename,]
-            exe_name = py.path.local(driver.c_entryp)
-            status, out, err = run_subprocess(str(exe_name), argv)
-            sys.stdout.write(out)
-            sys.stderr.write(err)
-            # otherwise, ignore errors
-        driver.task_build_cffi_imports = types.MethodType(task_build_cffi_imports, driver)
-        driver.tasks['build_cffi_imports'] = driver.task_build_cffi_imports, [compile_goal]
-        driver.default_goal = 'build_cffi_imports'
-        # HACKHACKHACK end
 
     def jitpolicy(self, driver):
         from pypy.module.pypyjit.policy import PyPyJitPolicy

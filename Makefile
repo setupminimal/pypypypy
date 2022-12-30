@@ -1,11 +1,12 @@
 
-run: main
-	rm -rf build
-	./targetpypypypy-c basic.py
-	cd build; ./specialized
-
-main: pypy/README.rst targetpypypypy.py
+pypypypy: pypy/README.rst targetpypypypy.py
 	pypy pypy/rpython/bin/rpython --opt=2 targetpypypypy
+	pypy makezip.py
+	chmod +x pypypypy
+
+test: pypypypy
+	./pypypypy basic.py
+	./specialized
 
 pypy/README.rst:
 	hg clone "https://foss.heptapod.net/pypy/pypy"
@@ -13,12 +14,9 @@ pypy/README.rst:
 # https://buildbot.pypy.org/summary?branch=%3Ctrunk%3E
 	cd pypy; hg up -r 62eb0d5c7794
 
-
-build-pypy:
-	cd pypy/pypy/goal; pypy ../../rpython/bin/rpython --opt=jit
-
-
 clean:
-	rm -rf build
-	rm targetpypypypy-c
-	rm *.pyc
+	rm targetpypypypy-c || true
+	rm pypy.zip || true
+	rm specialized || true
+	rm pypypypy || true
+	rm *.pyc || true
