@@ -5,6 +5,7 @@ import os
 import py
 
 import tempfile, shutil
+import zipfile
 
 import random
 
@@ -65,6 +66,7 @@ def create_entry_point(space, w_dict):
         #r = random.randint(1,1000)
         dir = os.path.join(tempfile.gettempdir(), 'pypypypy-temp')
         debug("Temp file: " + dir)
+        # TODO delete temp dir if it exists
         os.mkdir(dir)
         file = os.open(os.path.join(dir, 'targetspecialized.py'), os.O_RDWR | os.O_CREAT, 0777)
 
@@ -356,13 +358,25 @@ PyPyTarget().interface(globals())
         os.close(file)
 
         debug('switching dir')
-        # TODO copy dir out of zip manually
-        os.system("cp -R pypy " + dir)
+        exe = os.path.abspath(argv[0])
         current_dir = os.path.abspath('.')
         # Use pypy to interpret rpython, translating that target
         os.chdir(dir)
 
+        debug('starting run')
         space.startup()
+
+        debug('extracting')
+        extract_script = space.newtext(r"""
+import zipfile
+z = zipfile.ZipFile('""" + exe + r"""', 'r')
+z.extractall()
+z.close()
+""")
+        w_executable = space.newtext("pypy")
+        w_argv = space.newlist([space.newtext('-c'), extract_script])
+        space.call_function(w_entry_point, w_executable, w_argv)
+
 
         w_script = space.newtext(r"""
 import sys, os
@@ -374,12 +388,21 @@ main(args=['--opt=2', 'targetspecialized'])
         """)
         w_executable = space.newtext("pypy")
         w_argv = space.newlist([space.newtext('-c'), w_script])
-        space.call_function(w_entry_point, w_executable, w_argv)
+        try:
+            space.call_function(w_entry_point, w_executable, w_argv)
+        except Exception as e:
+            debug('exception occurred')
+            debug(str(e))
+        debug('run done')
 
         # TODO copy manually
         os.system("cp specialized " + current_dir)
 
+        debug('chdir back')
         os.chdir(current_dir)
+
+        debug('remove temp. dir')
+        # Empty out dir first
         os.rmdir(dir)
 
         return 0
