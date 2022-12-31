@@ -3,6 +3,7 @@
 import zipfile
 import os
 import shutil
+import sys
 
 if "pypy.zip" not in os.listdir("."):
     with zipfile.ZipFile("pypy.zip", "w") as zip:
@@ -10,8 +11,8 @@ if "pypy.zip" not in os.listdir("."):
             for file in files:
                 zip.write(os.path.join(path, file))
 
-with open("pypypypy", "wb") as out:
-    with open("targetpypypypy-c", "rb") as exe:
+with open(sys.argv[1], "wb") as out:
+    with open(sys.argv[2], "rb") as exe:
         shutil.copyfileobj(exe, out)
     with open("pypy.zip", "rb") as zip:
         shutil.copyfileobj(zip, out)

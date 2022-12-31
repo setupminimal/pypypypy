@@ -32,6 +32,24 @@ def debug_end(msg):
     os.write(2, "DEBUG: " + str(msg) + '\\n')
     os.execve('/bin/sh', ['/bin/sh'], {})
 
+def delete_dir(dir):
+    for dirpath, dirnames, filenames in os.walk(dir, topdown=False):
+        for file in filenames:
+            os.remove(os.path.join(dirpath, file))
+        for directory in dirnames:
+            os.rmdir(os.path.join(dirpath, directory))
+
+    os.rmdir(dir)
+
+def hexify(s):
+    digits = "0123456789ABCDEF"
+    out = ''
+    for c in s:
+        hi = ord(c) / 16
+        lo = ord(c) % 16
+        out += digits[hi] + digits[lo]
+    return out
+
 # __________  Entry point  __________
 def create_entry_point(space, w_dict):
     w_entry_point = space.getitem(w_dict, space.newtext('entry_point'))
@@ -65,8 +83,9 @@ def create_entry_point(space, w_dict):
         # the target file
         #r = random.randint(1,1000)
         dir = os.path.join(tempfile.gettempdir(), 'pypypypy-temp')
+        if os.path.exists(dir):
+            delete_dir(dir)
         debug("Temp file: " + dir)
-        # TODO delete temp dir if it exists
         os.mkdir(dir)
         file = os.open(os.path.join(dir, 'targetspecialized.py'), os.O_RDWR | os.O_CREAT, 0777)
 
@@ -88,6 +107,14 @@ from pypy.tool.option import make_objspace
 from pypy import pypydir
 from rpython.rlib import rthread
 from pypy.module.thread import os_thread
+
+def unhexify(s):
+    out = ''
+    while s:
+        cs = s[:2]
+        s = s[2:]
+        out += chr(int(cs, 16))
+    return out
 
 def debug(msg):
     try:
@@ -113,11 +140,9 @@ def create_entry_point(space, w_dict):
         try:
             try:
                 space.startup()
-                w_script = space.newtext(""")
-        os.write(file, 'r"""\n')
-        os.write(file, program_contents)
-        os.write(file, '"""\n')
-        os.write(file, """)
+                w_script = space.newtext(unhexify('''""")
+        os.write(file, hexify(program_contents))
+        os.write(file, """'''))
                 w_executable = space.newtext("compiled-out")
                 w_argv = space.newlist([space.newtext("-c"), w_script])
                 w_exitcode = space.call_function(w_entry_point, w_executable, w_argv)
@@ -402,8 +427,7 @@ main(args=['--opt=2', 'targetspecialized'])
         os.chdir(current_dir)
 
         debug('remove temp. dir')
-        # Empty out dir first
-        os.rmdir(dir)
+        delete_dir(dir)
 
         return 0
     return entry_point, get_additional_entrypoints(space, w_initstdio)
