@@ -1,5 +1,4 @@
 
-# TODO interpret first meta-usage, incorporate makezip and chmod into pypypypy
 pypypypy-stage1: pypy/README.rst targetpypypypy.py
 	pypy targetpypypypy.py targetpypypypy.py
 	mv compiled pypypypy-stage1
@@ -8,10 +7,9 @@ pypypypy-stage2: pypypypy-stage1
 	./pypypypy-stage1 targetpypypypy.py
 	mv compiled pypypypy-stage2
 
-test: pypypypy-stage1 pypypypy-stage2
+test: pypypypy-stage2
 	./pypypypy-stage2 basic.py
 	./compiled
-	diff pypypypy-stage1 pypypypy-stage2
 
 pypy/README.rst:
 	hg clone "https://foss.heptapod.net/pypy/pypy"

@@ -2,6 +2,14 @@
 
 import sys
 import os
+
+# Either we're running in the build environment
+# where pypy is checked out,
+# or we're running self-hosted, and the containing
+# version of us has already unzipped the bundled
+# version.
+sys.path.insert(0, 'pypy')
+
 import py
 
 import tempfile, shutil
@@ -459,6 +467,11 @@ with open("compiled", "wb") as out:
         shutil.copyfileobj(zip, out)
         """)
 
+        w_argv = space.newlist([space.newtext('-c'), w_mkzip])
+        space.call_function(w_entry_point, w_executable, w_argv)
+
+        space.finish()
+
         # TODO copy manually
         os.system("chmod +x compiled")
         os.system("cp compiled " + current_dir)
@@ -619,7 +632,7 @@ class PyPyTarget(object):
         return pypy_optiondescription
 
     def target(self, driver, args):
-        driver.exe_name = 'targetpypypypy-c'
+        driver.exe_name = 'specialized'
 
         config = driver.config
         parser = self.opt_parser(config)
@@ -684,3 +697,28 @@ class PyPyTarget(object):
         ns['get_gchooks'] = self.get_gchooks
 
 PyPyTarget().interface(globals())
+
+debug("targetpypypypy loaded")
+
+if __name__ == '__main__':
+    from rpython.translator.goal.translate import main
+    try:
+        main(args=['--opt=2', 'targetpypypypy'])
+    except:
+        print('RPython exited early')
+
+    if "pypy.zip" not in os.listdir("."):
+        with zipfile.ZipFile("pypy.zip", "w") as zip:
+            for path, _, files in os.walk("pypy"):
+                if ".hg" in path:
+                    continue
+                for file in files:
+                    zip.write(os.path.join(path, file))
+
+    with open('compiled', "wb") as out:
+        with open('targetpypypypy-c', "rb") as exe:
+            shutil.copyfileobj(exe, out)
+        with open("pypy.zip", "rb") as zip:
+            shutil.copyfileobj(zip, out)
+
+    os.system('chmod +x compiled')
