@@ -1,26 +1,31 @@
 
-pypypypy-stage1: pypy/README.rst targetpypypypy.py
+# TODO -- still leaves unzipped pypy lying around
+# TODO add '-o' option to pypypypy
+
+# Note: You can also build self-hosted, just by
+# running pypypypy targetpypypypy.py
+pypypypy: pypy/README.rst targetpypypypy.py
 	pypy targetpypypypy.py targetpypypypy.py
-	mv compiled pypypypy-stage1
+	mv compiled pypypypy
 
-pypypypy-stage2: pypypypy-stage1
-	./pypypypy-stage1 targetpypypypy.py
-	mv compiled pypypypy-stage2
+makecompiler: makecompiler.py pypypypy
+	./pypypypy makecompiler.py
+	mv compiled makecompiler
 
-test: pypypypy-stage2
-	./pypypypy-stage2 basic.py
+test: pypypypy
+	./pypypypy basic.py
 	./compiled
 
 pypy/README.rst:
 	hg clone "https://foss.heptapod.net/pypy/pypy"
 # This can be updated to any passing version from
 # https://buildbot.pypy.org/summary?branch=%3Ctrunk%3E
-# TODO include patch
 	cd pypy; hg up -r 62eb0d5c7794
+	cd pypy; hg import --no-commit ../pypy-args.patch
 
 clean:
 	rm targetpypypypy-c || true
 	rm pypy.zip || true
-	rm specialized || true
+	rm compiled || true
 	rm pypypypy-stage* || true
 	rm *.pyc || true

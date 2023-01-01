@@ -1,5 +1,7 @@
 #!/usr/bin/env pypy
 
+# pypypypy: bundle-pypy
+
 import sys
 import os
 
@@ -468,7 +470,9 @@ with open("compiled", "wb") as out:
         """)
 
         w_argv = space.newlist([space.newtext('-c'), w_mkzip])
-        space.call_function(w_entry_point, w_executable, w_argv)
+        if '# pypypypy: bundle-pypy' in program_contents:
+            space.call_function(w_entry_point, w_executable, w_argv)
+
 
         space.finish()
 
