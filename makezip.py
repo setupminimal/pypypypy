@@ -8,6 +8,8 @@ import sys
 if "pypy.zip" not in os.listdir("."):
     with zipfile.ZipFile("pypy.zip", "w") as zip:
         for path, _, files in os.walk("pypy"):
+            if ".hg" in path:
+                continue
             for file in files:
                 zip.write(os.path.join(path, file))
 

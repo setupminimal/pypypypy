@@ -140,6 +140,21 @@ def create_entry_point(space, w_dict):
         try:
             try:
                 space.startup()
+
+                exe = argv[0]
+                extract_script = space.newtext(r\"\"\"
+try:
+    import zipfile
+    z = zipfile.ZipFile('\"\"\" + exe + r\"\"\"', 'r')
+    z.extractall()
+    z.close()
+except:
+    pass # TODO do something sensible
+\"\"\")
+                w_executable = space.newtext("pypy")
+                w_argv = space.newlist([space.newtext('-c'), extract_script])
+                space.call_function(w_entry_point, w_executable, w_argv)
+
                 w_script = space.newtext(unhexify('''""")
         os.write(file, hexify(program_contents))
         os.write(file, """'''))
@@ -393,10 +408,13 @@ PyPyTarget().interface(globals())
 
         debug('extracting')
         extract_script = space.newtext(r"""
-import zipfile
-z = zipfile.ZipFile('""" + exe + r"""', 'r')
-z.extractall()
-z.close()
+try:
+    import zipfile
+    z = zipfile.ZipFile('""" + exe + r"""', 'r')
+    z.extractall()
+    z.close()
+except:
+    pass # TODO do something sensible
 """)
         w_executable = space.newtext("pypy")
         w_argv = space.newlist([space.newtext('-c'), extract_script])
@@ -420,8 +438,30 @@ main(args=['--opt=2', 'targetspecialized'])
             debug(str(e))
         debug('run done')
 
+        w_mkzip = space.newtext(r"""
+import zipfile
+import os
+import shutil
+import sys
+
+if "pypy.zip" not in os.listdir("."):
+    with zipfile.ZipFile("pypy.zip", "w") as zip:
+        for path, _, files in os.walk("pypy"):
+            if ".hg" in path:
+                continue
+            for file in files:
+                zip.write(os.path.join(path, file))
+
+with open("compiled", "wb") as out:
+    with open("specialized", "rb") as exe:
+        shutil.copyfileobj(exe, out)
+    with open("pypy.zip", "rb") as zip:
+        shutil.copyfileobj(zip, out)
+        """)
+
         # TODO copy manually
-        os.system("cp specialized " + current_dir)
+        os.system("chmod +x compiled")
+        os.system("cp compiled " + current_dir)
 
         debug('chdir back')
         os.chdir(current_dir)
