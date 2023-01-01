@@ -17,8 +17,6 @@ import py
 import tempfile, shutil
 import zipfile
 
-import random
-
 from os.path import join
 
 import pypy
@@ -40,7 +38,7 @@ def debug(msg):
 
 def debug_end(msg):
     os.write(2, "DEBUG: " + str(msg) + '\\n')
-    os.execve('/bin/sh', ['/bin/sh'], {})
+    raise Exception(msg)
 
 def delete_dir(dir):
     for dirpath, dirnames, filenames in os.walk(dir, topdown=False):
@@ -91,7 +89,6 @@ def create_entry_point(space, w_dict):
 
         # Prepare a version of pypy that only executes
         # the target file
-        #r = random.randint(1,1000)
         dir = os.path.join(tempfile.gettempdir(), 'pypypypy-temp')
         if os.path.exists(dir):
             delete_dir(dir)
@@ -134,7 +131,7 @@ def debug(msg):
 
 def debug_end(msg):
     os.write(2, "DEBUG: " + str(msg) + '\\n')
-    os.execve('/bin/sh', ['/bin/sh'], {})
+    raise Exception(str(msg))
 
 # __________  Entry point  __________
 
@@ -196,14 +193,12 @@ def get_additional_entrypoints(space, w_initstdio):
     from rpython.rlib.entrypoint import entrypoint_highlevel
     from rpython.rtyper.lltypesystem import rffi, lltype
 
-    if space.config.objspace.disable_entrypoints:
-        return {}
-
     @entrypoint_highlevel('main', [rffi.CCHARP, rffi.INT],
                           c_name='pypy_setup_home')
     def pypy_setup_home(ll_home, verbose):
         from pypy.module.sys.initpath import pypy_find_stdlib
         verbose = rffi.cast(lltype.Signed, verbose)
+        debug_end(ll_home)
         if ll_home and ord(ll_home[0]):
             home1 = rffi.charp2str(ll_home)
             home = join(home1, 'x') # <- so that 'll_home' can be
@@ -212,10 +207,8 @@ def get_additional_entrypoints(space, w_initstdio):
             home1 = "pypy's shared library location"
             home = '*'
         w_path = pypy_find_stdlib(space, home)
+        debug_end([w_path, space.is_none(w_path)])
         if space.is_none(w_path):
-            if verbose:
-                debug("pypy_setup_home: directories 'lib-python' and 'lib_pypy'"
-                      " not found in %s or in any parent directory" % home1)
             return rffi.cast(rffi.INT, 1)
         space.startup()
         must_leave = space.threadlocals.try_enter_thread(space)
@@ -238,12 +231,9 @@ def get_additional_entrypoints(space, w_initstdio):
             \"\"\")
             return rffi.cast(rffi.INT, 0)
         except OperationError as e:
-            if verbose:
-                debug("OperationError:")
-                debug(" operror-type: " + e.w_type.getname(space))
-                debug(" operror-value: " + space.text_w(space.str(e.get_w_value(space))))
             return rffi.cast(rffi.INT, -1)
         finally:
+            debug_end(must_leave)
             if must_leave:
                 space.threadlocals.leave_thread(space)
 
@@ -260,12 +250,14 @@ def get_additional_entrypoints(space, w_initstdio):
 
     @entrypoint_highlevel('main', [], c_name='pypy_init_threads')
     def pypy_init_threads():
+        debug_end(space.config.objspace.usemodules.thread)
         if not space.config.objspace.usemodules.thread:
             return
         os_thread.setup_threads(space)
 
     @entrypoint_highlevel('main', [], c_name='pypy_thread_attach')
     def pypy_thread_attach():
+        debug_end(space.config.objspace.usemodules.thread)
         if not space.config.objspace.usemodules.thread:
             return
         os_thread.setup_threads(space)
@@ -357,6 +349,7 @@ class PyPyTarget(object):
 
         config.translation.continuation = True
 
+        debug_end(config.translation.rweakref)
         if not config.translation.rweakref:
             config.objspace.usemodules._weakref = False
 
@@ -496,6 +489,7 @@ def get_additional_entrypoints(space, w_initstdio):
     from rpython.rlib.entrypoint import entrypoint_highlevel
     from rpython.rtyper.lltypesystem import rffi, lltype
 
+    debug_end(space.config.objspace.disable_entrypoints)
     if space.config.objspace.disable_entrypoints:
         return {}
 
@@ -504,6 +498,7 @@ def get_additional_entrypoints(space, w_initstdio):
     def pypy_setup_home(ll_home, verbose):
         from pypy.module.sys.initpath import pypy_find_stdlib
         verbose = rffi.cast(lltype.Signed, verbose)
+        debug_end(ll_home)
         if ll_home and ord(ll_home[0]):
             home1 = rffi.charp2str(ll_home)
             home = join(home1, 'x') # <- so that 'll_home' can be
@@ -512,10 +507,8 @@ def get_additional_entrypoints(space, w_initstdio):
             home1 = "pypy's shared library location"
             home = '*'
         w_path = pypy_find_stdlib(space, home)
+        debug_end([w_path, space.is_none(w_path)])
         if space.is_none(w_path):
-            if verbose:
-                debug("pypy_setup_home: directories 'lib-python' and 'lib_pypy'"
-                      " not found in %s or in any parent directory" % home1)
             return rffi.cast(rffi.INT, 1)
         space.startup()
         must_leave = space.threadlocals.try_enter_thread(space)
@@ -538,12 +531,9 @@ def get_additional_entrypoints(space, w_initstdio):
             """)
             return rffi.cast(rffi.INT, 0)
         except OperationError as e:
-            if verbose:
-                debug("OperationError:")
-                debug(" operror-type: " + e.w_type.getname(space))
-                debug(" operror-value: " + space.text_w(space.str(e.get_w_value(space))))
             return rffi.cast(rffi.INT, -1)
         finally:
+            debug_end(must_leave)
             if must_leave:
                 space.threadlocals.leave_thread(space)
 
@@ -560,12 +550,14 @@ def get_additional_entrypoints(space, w_initstdio):
 
     @entrypoint_highlevel('main', [], c_name='pypy_init_threads')
     def pypy_init_threads():
+        debug_end(space.config.objspace.usemodules.thread)
         if not space.config.objspace.usemodules.thread:
             return
         os_thread.setup_threads(space)
 
     @entrypoint_highlevel('main', [], c_name='pypy_thread_attach')
     def pypy_thread_attach():
+        debug_end(space.config.objspace.usemodules.thread)
         if not space.config.objspace.usemodules.thread:
             return
         os_thread.setup_threads(space)
@@ -619,6 +611,7 @@ class PyPyTarget(object):
     def opt_parser(self, config):
         parser = to_optparse(config, useoptions=["objspace.*"],
                              parserkwargs={'usage': self.usage})
+        debug_end("Used parser")
         return parser
 
     def handle_config(self, config, translateconfig):
@@ -650,15 +643,10 @@ class PyPyTarget(object):
         from pypy.config.pypyoption import enable_allworkingmodules
         enable_allworkingmodules(config)
         config.translation.suggest(check_str_without_nul=True)
-        config.translation.output = "targetpypypypy-c"
+        config.translation.output = "specialized"
         config.translation.suggest(shared=False)
         config.translation.thread = True
-
         config.translation.continuation = True
-
-        if not config.translation.rweakref:
-            config.objspace.usemodules._weakref = False
-
         config.translating = True
 
         import translate
@@ -720,7 +708,7 @@ if __name__ == '__main__':
                     zip.write(os.path.join(path, file))
 
     with open('compiled', "wb") as out:
-        with open('targetpypypypy-c', "rb") as exe:
+        with open('specialized', "rb") as exe:
             shutil.copyfileobj(exe, out)
         with open("pypy.zip", "rb") as zip:
             shutil.copyfileobj(zip, out)
