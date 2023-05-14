@@ -1,4 +1,5 @@
 *.pyc
-pypy
 makecompiler
 pypypypy
+pypy.zip
+pypy/rpython/_cache

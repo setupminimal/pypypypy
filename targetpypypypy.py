@@ -1,6 +1,7 @@
 #!/usr/bin/env pypy
 
-# pypypypy: bundle-pypy
+# We assume that our vendored pypy is available alongside the
+# finished script
 
 import sys
 import os
@@ -10,12 +11,12 @@ import os
 # or we're running self-hosted, and the containing
 # version of us has already unzipped the bundled
 # version.
-sys.path.insert(0, 'pypy')
+# (sys.path element 0 is the directory of this script)
+sys.path.insert(0, os.path.join(sys.path[0], 'pypy'))
 
 import py
 
-import tempfile, shutil
-import zipfile
+import tmpfile
 
 from os.path import join
 
@@ -206,7 +207,6 @@ def hexify(s):
         out += digits[hi] + digits[lo]
     return out
 
-# __________  Entry point  __________
 def create_entry_point(space, w_dict):
     w_entry_point = space.getitem(w_dict, space.newtext('entry_point'))
     w_run_toplevel = space.getitem(w_dict, space.newtext('run_toplevel'))
@@ -293,18 +293,6 @@ def create_entry_point(space, w_dict):
                 space.startup()
 
                 exe = argv[0]
-                extract_script = space.newtext(r\"\"\"
-try:
-    import zipfile
-    z = zipfile.ZipFile('\"\"\" + exe + r\"\"\"', 'r')
-    z.extractall()
-    z.close()
-except:
-    pass # TODO do something sensible
-\"\"\")
-                w_executable = space.newtext("pypy")
-                w_argv = space.newlist([space.newtext('-c'), extract_script])
-                space.call_function(w_entry_point, w_executable, w_argv)
 
                 w_script = space.newtext(unhexify('''""")
         os.write(file, hexify(program_contents))
@@ -343,21 +331,6 @@ except:
         debug('starting run')
         space.startup()
 
-        debug('extracting')
-        extract_script = space.newtext(r"""
-try:
-    import zipfile
-    z = zipfile.ZipFile('""" + exe + r"""', 'r')
-    z.extractall()
-    z.close()
-except:
-    pass # TODO do something sensible
-""")
-        w_executable = space.newtext("pypy")
-        w_argv = space.newlist([space.newtext('-c'), extract_script])
-        space.call_function(w_entry_point, w_executable, w_argv)
-
-
         w_script = space.newtext(r"""
 import sys, os
 sys.path.insert(0, 'pypy')
@@ -375,33 +348,7 @@ main(args=['--opt=2', 'targetspecialized'])
             debug(str(e))
         debug('run done')
 
-        w_mkzip = space.newtext(r"""
-import zipfile
-import os
-import shutil
-import sys
-
-if "pypy.zip" not in os.listdir("."):
-    with zipfile.ZipFile("pypy.zip", "w") as zip:
-        for path, _, files in os.walk("pypy"):
-            if ".hg" in path:
-                continue
-            for file in files:
-                zip.write(os.path.join(path, file))
-
-with open("compiled", "wb") as out:
-    with open("specialized", "rb") as exe:
-        shutil.copyfileobj(exe, out)
-    with open("pypy.zip", "rb") as zip:
-        shutil.copyfileobj(zip, out)
-        """)
-
-        w_argv = space.newlist([space.newtext('-c'), w_mkzip])
-        if '# pypypypy: bundle-pypy' in program_contents:
-            space.call_function(w_entry_point, w_executable, w_argv)
-        else:
-            os.system('mv specialized compiled')
-
+        os.system('mv specialized compiled')
 
         space.finish()
 
@@ -431,18 +378,5 @@ if __name__ == '__main__':
     except:
         print('RPython exited early')
 
-    if "pypy.zip" not in os.listdir("."):
-        with zipfile.ZipFile("pypy.zip", "w") as zip:
-            for path, _, files in os.walk("pypy"):
-                if ".hg" in path:
-                    continue
-                for file in files:
-                    zip.write(os.path.join(path, file))
-
-    with open('compiled', "wb") as out:
-        with open('specialized', "rb") as exe:
-            shutil.copyfileobj(exe, out)
-        with open("pypy.zip", "rb") as zip:
-            shutil.copyfileobj(zip, out)
-
+    os.system('mv specialized compiled')
     os.system('chmod +x compiled')
