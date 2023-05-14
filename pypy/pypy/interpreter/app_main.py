@@ -694,6 +694,9 @@ def run_command_line(interactive,
             # Put '' on sys.path
             sys.path.insert(0, '')
 
+            # remove the -c flag from the argv
+            sys.argv.pop(0)
+
             @hidden_applevel
             def run_it():
                 co_cmd = compile(run_command, '<module>', 'exec')
