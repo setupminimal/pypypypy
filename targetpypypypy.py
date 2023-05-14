@@ -36,9 +36,157 @@ def debug(msg):
     except OSError:
         pass     # bah, no working stderr :-(
 
-def debug_end(msg):
-    os.write(2, "DEBUG: " + str(msg) + '\\n')
-    raise Exception(msg)
+pypy_target = r"""
+
+class PyPyTarget(object):
+
+    usage = SUPPRESS_USAGE
+
+    take_options = True
+    space = None
+
+    def opt_parser(self, config):
+        parser = to_optparse(config, useoptions=["objspace.*"],
+                             parserkwargs={'usage': self.usage})
+        return parser
+
+    def handle_config(self, config, translateconfig):
+        self.translateconfig = translateconfig
+        self.translateconfig.opt = '2'
+        # set up the objspace optimizations to '2'
+        from pypy.config.pypyoption import set_pypy_opt_level
+        set_pypy_opt_level(config, '2')
+
+    def print_help(self, config):
+        self.opt_parser(config).print_help()
+
+    def get_additional_config_options(self):
+        from pypy.config.pypyoption import pypy_optiondescription
+        return pypy_optiondescription
+
+    def target(self, driver, args):
+        driver.exe_name = 'specialized'
+
+        config = driver.config
+        parser = self.opt_parser(config)
+
+        parser.parse_args(args)
+
+        # expose the following variables to ease debugging
+        global space, entry_point
+
+
+        from pypy.config.pypyoption import enable_allworkingmodules
+        enable_allworkingmodules(config)
+        config.translation.suggest(check_str_without_nul=True)
+        config.translation.output = "specialized"
+        config.translation.suggest(shared=False)
+        config.translation.thread = True
+        config.translation.continuation = True
+        config.translating = True
+
+        import translate
+        translate.log_config(config.objspace, "PyPy config object")
+
+        # obscure hack to stuff the translation options into the translated PyPy
+        from pypy.module.sys.moduledef import Module as SysModule
+        options = make_dict(config)
+        wrapstr = 'space.wrap(%r)' % (options)  # import time
+        SysModule.interpleveldefs['pypy_translation_info'] = wrapstr
+
+        return self.get_entry_point(config)
+
+    def jitpolicy(self, driver):
+        from pypy.module.pypyjit.policy import PyPyJitPolicy
+        from pypy.module.pypyjit.hooks import pypy_hooks
+        return PyPyJitPolicy(pypy_hooks)
+
+    def get_gchooks(self):
+        from pypy.module.gc.hook import LowLevelGcHooks
+        return self.space.fromcache(LowLevelGcHooks)
+
+    def get_entry_point(self, config):
+        self.space = make_objspace(config)
+
+        # manually imports app_main.py
+        filename = join(pypydir, 'interpreter', 'app_main.py')
+        app = gateway.applevel(open(filename).read(), 'app_main.py', 'app_main')
+        app.hidden_applevel = False
+        w_dict = app.getwdict(self.space)
+        entry_point, _ = create_entry_point(self.space, w_dict)
+
+        return entry_point, None, PyPyAnnotatorPolicy(self.space)
+
+    def interface(self, ns):
+        for name in ['take_options', 'handle_config', 'print_help', 'target',
+                     'jitpolicy', 'get_entry_point',
+                     'get_additional_config_options']:
+            ns[name] = getattr(self, name)
+        ns['get_gchooks'] = self.get_gchooks
+
+PyPyTarget().interface(globals())
+"""
+
+additional_entrypoints = '''
+
+def get_additional_entrypoints(space, w_initstdio):
+    # register the minimal equivalent of running a small piece of code. This
+    # should be used as sparsely as possible, just to register callbacks
+    from rpython.rlib.entrypoint import entrypoint_highlevel
+    from rpython.rtyper.lltypesystem import rffi, lltype
+
+    @entrypoint_highlevel('main', [rffi.CCHARP, rffi.INT],
+                          c_name='pypy_setup_home')
+    def pypy_setup_home(ll_home, verbose):
+        raise Exception('Could not')
+
+    @entrypoint_highlevel('main', [rffi.CCHARP], c_name='pypy_execute_source')
+    def pypy_execute_source(ll_source):
+        return pypy_execute_source_ptr(ll_source, 0)
+
+    @entrypoint_highlevel('main', [rffi.CCHARP, lltype.Signed],
+                          c_name='pypy_execute_source_ptr')
+    def pypy_execute_source_ptr(ll_source, ll_ptr):
+        source = rffi.charp2str(ll_source)
+        res = _pypy_execute_source(source, ll_ptr)
+        return rffi.cast(rffi.INT, res)
+
+    @entrypoint_highlevel('main', [], c_name='pypy_init_threads')
+    def pypy_init_threads():
+        raise Exception("No threads")
+
+    @entrypoint_highlevel('main', [], c_name='pypy_thread_attach')
+    def pypy_thread_attach():
+        raise Exception("No threads")
+
+    def _pypy_execute_source(source, c_argument):
+        try:
+            w_globals = space.newdict(module=True)
+            space.setitem(w_globals, space.newtext('__builtins__'),
+                          space.builtin_modules['__builtin__'])
+            space.setitem(w_globals, space.newtext('c_argument'),
+                          space.newint(c_argument))
+            space.appexec([space.newtext(source), w_globals], \"\"\"(src, glob):
+                import sys
+                stmt = compile(src, 'c callback', 'exec')
+                if not hasattr(sys, '_pypy_execute_source'):
+                    sys._pypy_execute_source = []
+                sys._pypy_execute_source.append(glob)
+                exec stmt in glob
+            \"\"\")
+        except OperationError as e:
+            debug("OperationError:")
+            debug(" operror-type: " + e.w_type.getname(space))
+            debug(" operror-value: " + space.text_w(space.str(e.get_w_value(space))))
+            return -1
+        return 0
+
+    return {'pypy_execute_source': pypy_execute_source,
+            'pypy_execute_source_ptr': pypy_execute_source_ptr,
+            'pypy_init_threads': pypy_init_threads,
+            'pypy_thread_attach': pypy_thread_attach,
+            'pypy_setup_home': pypy_setup_home}
+'''
 
 def delete_dir(dir):
     for dirpath, dirnames, filenames in os.walk(dir, topdown=False):
@@ -129,10 +277,6 @@ def debug(msg):
     except OSError:
         pass     # bah, no working stderr :-(
 
-def debug_end(msg):
-    os.write(2, "DEBUG: " + str(msg) + '\\n')
-    raise Exception(str(msg))
-
 # __________  Entry point  __________
 
 
@@ -186,217 +330,7 @@ except:
 
     return entry_point, get_additional_entrypoints(space, w_initstdio)
 
-
-def get_additional_entrypoints(space, w_initstdio):
-    # register the minimal equivalent of running a small piece of code. This
-    # should be used as sparsely as possible, just to register callbacks
-    from rpython.rlib.entrypoint import entrypoint_highlevel
-    from rpython.rtyper.lltypesystem import rffi, lltype
-
-    @entrypoint_highlevel('main', [rffi.CCHARP, rffi.INT],
-                          c_name='pypy_setup_home')
-    def pypy_setup_home(ll_home, verbose):
-        from pypy.module.sys.initpath import pypy_find_stdlib
-        verbose = rffi.cast(lltype.Signed, verbose)
-        debug_end(ll_home)
-        if ll_home and ord(ll_home[0]):
-            home1 = rffi.charp2str(ll_home)
-            home = join(home1, 'x') # <- so that 'll_home' can be
-                                            # directly the root directory
-        else:
-            home1 = "pypy's shared library location"
-            home = '*'
-        w_path = pypy_find_stdlib(space, home)
-        debug_end([w_path, space.is_none(w_path)])
-        if space.is_none(w_path):
-            return rffi.cast(rffi.INT, 1)
-        space.startup()
-        must_leave = space.threadlocals.try_enter_thread(space)
-        try:
-            # initialize sys.{path,executable,stdin,stdout,stderr}
-            # (in unbuffered mode, to avoid troubles) and import site
-            space.appexec([w_path, space.newtext(home), w_initstdio],
-            r\"\"\"(path, home, initstdio):
-                import sys
-                # don't import anything more above this: sys.path is not set
-                sys.path[:] = path
-                sys.executable = home
-                initstdio(unbuffered=True)
-                try:
-                    import site
-                except Exception as e:
-                    sys.stderr.write("'import site' failed:\\n")
-                    import traceback
-                    traceback.print_exc()
-            \"\"\")
-            return rffi.cast(rffi.INT, 0)
-        except OperationError as e:
-            return rffi.cast(rffi.INT, -1)
-        finally:
-            debug_end(must_leave)
-            if must_leave:
-                space.threadlocals.leave_thread(space)
-
-    @entrypoint_highlevel('main', [rffi.CCHARP], c_name='pypy_execute_source')
-    def pypy_execute_source(ll_source):
-        return pypy_execute_source_ptr(ll_source, 0)
-
-    @entrypoint_highlevel('main', [rffi.CCHARP, lltype.Signed],
-                          c_name='pypy_execute_source_ptr')
-    def pypy_execute_source_ptr(ll_source, ll_ptr):
-        source = rffi.charp2str(ll_source)
-        res = _pypy_execute_source(source, ll_ptr)
-        return rffi.cast(rffi.INT, res)
-
-    @entrypoint_highlevel('main', [], c_name='pypy_init_threads')
-    def pypy_init_threads():
-        debug_end(space.config.objspace.usemodules.thread)
-        if not space.config.objspace.usemodules.thread:
-            return
-        os_thread.setup_threads(space)
-
-    @entrypoint_highlevel('main', [], c_name='pypy_thread_attach')
-    def pypy_thread_attach():
-        debug_end(space.config.objspace.usemodules.thread)
-        if not space.config.objspace.usemodules.thread:
-            return
-        os_thread.setup_threads(space)
-        os_thread.bootstrapper.acquire(space, None, None)
-        # XXX this doesn't really work.  Don't use os.fork(), and
-        # if your embedder program uses fork(), don't use any PyPy
-        # code in the fork
-        rthread.gc_thread_start()
-        os_thread.bootstrapper.nbthreads += 1
-        os_thread.bootstrapper.release()
-
-    def _pypy_execute_source(source, c_argument):
-        try:
-            w_globals = space.newdict(module=True)
-            space.setitem(w_globals, space.newtext('__builtins__'),
-                          space.builtin_modules['__builtin__'])
-            space.setitem(w_globals, space.newtext('c_argument'),
-                          space.newint(c_argument))
-            space.appexec([space.newtext(source), w_globals], \"\"\"(src, glob):
-                import sys
-                stmt = compile(src, 'c callback', 'exec')
-                if not hasattr(sys, '_pypy_execute_source'):
-                    sys._pypy_execute_source = []
-                sys._pypy_execute_source.append(glob)
-                exec stmt in glob
-            \"\"\")
-        except OperationError as e:
-            debug("OperationError:")
-            debug(" operror-type: " + e.w_type.getname(space))
-            debug(" operror-value: " + space.text_w(space.str(e.get_w_value(space))))
-            return -1
-        return 0
-
-    return {'pypy_execute_source': pypy_execute_source,
-            'pypy_execute_source_ptr': pypy_execute_source_ptr,
-            'pypy_init_threads': pypy_init_threads,
-            'pypy_thread_attach': pypy_thread_attach,
-            'pypy_setup_home': pypy_setup_home}
-
-
-# _____ Define and setup target ___
-
-# for now this will do for option handling
-
-class PyPyTarget(object):
-
-    usage = SUPPRESS_USAGE
-
-    take_options = True
-    space = None
-
-    def opt_parser(self, config):
-        parser = to_optparse(config, useoptions=["objspace.*"],
-                             parserkwargs={'usage': self.usage})
-        return parser
-
-    def handle_config(self, config, translateconfig):
-        self.translateconfig = translateconfig
-        self.translateconfig.opt = '2'
-        # set up the objspace optimizations to '2'
-        from pypy.config.pypyoption import set_pypy_opt_level
-        set_pypy_opt_level(config, '2')
-
-    def print_help(self, config):
-        self.opt_parser(config).print_help()
-
-    def get_additional_config_options(self):
-        from pypy.config.pypyoption import pypy_optiondescription
-        return pypy_optiondescription
-
-    def target(self, driver, args):
-        driver.exe_name = 'specialized'
-
-        config = driver.config
-        parser = self.opt_parser(config)
-
-        parser.parse_args(args)
-
-        # expose the following variables to ease debugging
-        global space, entry_point
-
-
-        from pypy.config.pypyoption import enable_allworkingmodules
-        enable_allworkingmodules(config)
-        config.translation.suggest(check_str_without_nul=True)
-        config.translation.output = "specialized"
-        config.translation.suggest(shared=False)
-        config.translation.thread = True
-
-        config.translation.continuation = True
-
-        debug_end(config.translation.rweakref)
-        if not config.translation.rweakref:
-            config.objspace.usemodules._weakref = False
-
-        config.translating = True
-
-        import translate
-        translate.log_config(config.objspace, "PyPy config object")
-
-        # obscure hack to stuff the translation options into the translated PyPy
-        from pypy.module.sys.moduledef import Module as SysModule
-        options = make_dict(config)
-        wrapstr = 'space.wrap(%r)' % (options)  # import time
-        SysModule.interpleveldefs['pypy_translation_info'] = wrapstr
-
-        return self.get_entry_point(config)
-
-    def jitpolicy(self, driver):
-        from pypy.module.pypyjit.policy import PyPyJitPolicy
-        from pypy.module.pypyjit.hooks import pypy_hooks
-        return PyPyJitPolicy(pypy_hooks)
-
-    def get_gchooks(self):
-        from pypy.module.gc.hook import LowLevelGcHooks
-        return self.space.fromcache(LowLevelGcHooks)
-
-    def get_entry_point(self, config):
-        self.space = make_objspace(config)
-
-        # manually imports app_main.py
-        filename = join(pypydir, 'interpreter', 'app_main.py')
-        app = gateway.applevel(open(filename).read(), 'app_main.py', 'app_main')
-        app.hidden_applevel = False
-        w_dict = app.getwdict(self.space)
-        entry_point, _ = create_entry_point(self.space, w_dict)
-
-        return entry_point, None, PyPyAnnotatorPolicy(self.space)
-
-    def interface(self, ns):
-        for name in ['take_options', 'handle_config', 'print_help', 'target',
-                     'jitpolicy', 'get_entry_point',
-                     'get_additional_config_options']:
-            ns[name] = getattr(self, name)
-        ns['get_gchooks'] = self.get_gchooks
-
-PyPyTarget().interface(globals())
-
-""")
+""" + additional_entrypoints + pypy_target)
 
         os.close(file)
 
@@ -465,6 +399,8 @@ with open("compiled", "wb") as out:
         w_argv = space.newlist([space.newtext('-c'), w_mkzip])
         if '# pypypypy: bundle-pypy' in program_contents:
             space.call_function(w_entry_point, w_executable, w_argv)
+        else:
+            os.system('mv specialized compiled')
 
 
         space.finish()
@@ -482,213 +418,9 @@ with open("compiled", "wb") as out:
         return 0
     return entry_point, get_additional_entrypoints(space, w_initstdio)
 
+eval(compile(additional_entrypoints, '', 'exec'))
 
-def get_additional_entrypoints(space, w_initstdio):
-    # register the minimal equivalent of running a small piece of code. This
-    # should be used as sparsely as possible, just to register callbacks
-    from rpython.rlib.entrypoint import entrypoint_highlevel
-    from rpython.rtyper.lltypesystem import rffi, lltype
-
-    debug_end(space.config.objspace.disable_entrypoints)
-    if space.config.objspace.disable_entrypoints:
-        return {}
-
-    @entrypoint_highlevel('main', [rffi.CCHARP, rffi.INT],
-                          c_name='pypy_setup_home')
-    def pypy_setup_home(ll_home, verbose):
-        from pypy.module.sys.initpath import pypy_find_stdlib
-        verbose = rffi.cast(lltype.Signed, verbose)
-        debug_end(ll_home)
-        if ll_home and ord(ll_home[0]):
-            home1 = rffi.charp2str(ll_home)
-            home = join(home1, 'x') # <- so that 'll_home' can be
-                                            # directly the root directory
-        else:
-            home1 = "pypy's shared library location"
-            home = '*'
-        w_path = pypy_find_stdlib(space, home)
-        debug_end([w_path, space.is_none(w_path)])
-        if space.is_none(w_path):
-            return rffi.cast(rffi.INT, 1)
-        space.startup()
-        must_leave = space.threadlocals.try_enter_thread(space)
-        try:
-            # initialize sys.{path,executable,stdin,stdout,stderr}
-            # (in unbuffered mode, to avoid troubles) and import site
-            space.appexec([w_path, space.newtext(home), w_initstdio],
-            r"""(path, home, initstdio):
-                import sys
-                # don't import anything more above this: sys.path is not set
-                sys.path[:] = path
-                sys.executable = home
-                initstdio(unbuffered=True)
-                try:
-                    import site
-                except Exception as e:
-                    sys.stderr.write("'import site' failed:\\n")
-                    import traceback
-                    traceback.print_exc()
-            """)
-            return rffi.cast(rffi.INT, 0)
-        except OperationError as e:
-            return rffi.cast(rffi.INT, -1)
-        finally:
-            debug_end(must_leave)
-            if must_leave:
-                space.threadlocals.leave_thread(space)
-
-    @entrypoint_highlevel('main', [rffi.CCHARP], c_name='pypy_execute_source')
-    def pypy_execute_source(ll_source):
-        return pypy_execute_source_ptr(ll_source, 0)
-
-    @entrypoint_highlevel('main', [rffi.CCHARP, lltype.Signed],
-                          c_name='pypy_execute_source_ptr')
-    def pypy_execute_source_ptr(ll_source, ll_ptr):
-        source = rffi.charp2str(ll_source)
-        res = _pypy_execute_source(source, ll_ptr)
-        return rffi.cast(rffi.INT, res)
-
-    @entrypoint_highlevel('main', [], c_name='pypy_init_threads')
-    def pypy_init_threads():
-        debug_end(space.config.objspace.usemodules.thread)
-        if not space.config.objspace.usemodules.thread:
-            return
-        os_thread.setup_threads(space)
-
-    @entrypoint_highlevel('main', [], c_name='pypy_thread_attach')
-    def pypy_thread_attach():
-        debug_end(space.config.objspace.usemodules.thread)
-        if not space.config.objspace.usemodules.thread:
-            return
-        os_thread.setup_threads(space)
-        os_thread.bootstrapper.acquire(space, None, None)
-        # XXX this doesn't really work.  Don't use os.fork(), and
-        # if your embedder program uses fork(), don't use any PyPy
-        # code in the fork
-        rthread.gc_thread_start()
-        os_thread.bootstrapper.nbthreads += 1
-        os_thread.bootstrapper.release()
-
-    def _pypy_execute_source(source, c_argument):
-        try:
-            w_globals = space.newdict(module=True)
-            space.setitem(w_globals, space.newtext('__builtins__'),
-                          space.builtin_modules['__builtin__'])
-            space.setitem(w_globals, space.newtext('c_argument'),
-                          space.newint(c_argument))
-            space.appexec([space.newtext(source), w_globals], """(src, glob):
-                import sys
-                stmt = compile(src, 'c callback', 'exec')
-                if not hasattr(sys, '_pypy_execute_source'):
-                    sys._pypy_execute_source = []
-                sys._pypy_execute_source.append(glob)
-                exec stmt in glob
-            """)
-        except OperationError as e:
-            debug("OperationError:")
-            debug(" operror-type: " + e.w_type.getname(space))
-            debug(" operror-value: " + space.text_w(space.str(e.get_w_value(space))))
-            return -1
-        return 0
-
-    return {'pypy_execute_source': pypy_execute_source,
-            'pypy_execute_source_ptr': pypy_execute_source_ptr,
-            'pypy_init_threads': pypy_init_threads,
-            'pypy_thread_attach': pypy_thread_attach,
-            'pypy_setup_home': pypy_setup_home}
-
-
-# _____ Define and setup target ___
-# for now this will do for option handling
-
-class PyPyTarget(object):
-
-    usage = SUPPRESS_USAGE
-
-    take_options = True
-    space = None
-
-    def opt_parser(self, config):
-        parser = to_optparse(config, useoptions=["objspace.*"],
-                             parserkwargs={'usage': self.usage})
-        debug_end("Used parser")
-        return parser
-
-    def handle_config(self, config, translateconfig):
-        self.translateconfig = translateconfig
-        self.translateconfig.opt = '2'
-        # set up the objspace optimizations to '2'
-        from pypy.config.pypyoption import set_pypy_opt_level
-        set_pypy_opt_level(config, '2')
-
-    def print_help(self, config):
-        self.opt_parser(config).print_help()
-
-    def get_additional_config_options(self):
-        from pypy.config.pypyoption import pypy_optiondescription
-        return pypy_optiondescription
-
-    def target(self, driver, args):
-        driver.exe_name = 'specialized'
-
-        config = driver.config
-        parser = self.opt_parser(config)
-
-        parser.parse_args(args)
-
-        # expose the following variables to ease debugging
-        global space, entry_point
-
-
-        from pypy.config.pypyoption import enable_allworkingmodules
-        enable_allworkingmodules(config)
-        config.translation.suggest(check_str_without_nul=True)
-        config.translation.output = "specialized"
-        config.translation.suggest(shared=False)
-        config.translation.thread = True
-        config.translation.continuation = True
-        config.translating = True
-
-        import translate
-        translate.log_config(config.objspace, "PyPy config object")
-
-        # obscure hack to stuff the translation options into the translated PyPy
-        from pypy.module.sys.moduledef import Module as SysModule
-        options = make_dict(config)
-        wrapstr = 'space.wrap(%r)' % (options)  # import time
-        SysModule.interpleveldefs['pypy_translation_info'] = wrapstr
-
-        return self.get_entry_point(config)
-
-    def jitpolicy(self, driver):
-        from pypy.module.pypyjit.policy import PyPyJitPolicy
-        from pypy.module.pypyjit.hooks import pypy_hooks
-        return PyPyJitPolicy(pypy_hooks)
-
-    def get_gchooks(self):
-        from pypy.module.gc.hook import LowLevelGcHooks
-        return self.space.fromcache(LowLevelGcHooks)
-
-    def get_entry_point(self, config):
-        self.space = make_objspace(config)
-
-        # manually imports app_main.py
-        filename = join(pypydir, 'interpreter', 'app_main.py')
-        app = gateway.applevel(open(filename).read(), 'app_main.py', 'app_main')
-        app.hidden_applevel = False
-        w_dict = app.getwdict(self.space)
-        entry_point, _ = create_entry_point(self.space, w_dict)
-
-        return entry_point, None, PyPyAnnotatorPolicy(self.space)
-
-    def interface(self, ns):
-        for name in ['take_options', 'handle_config', 'print_help', 'target',
-                     'jitpolicy', 'get_entry_point',
-                     'get_additional_config_options']:
-            ns[name] = getattr(self, name)
-        ns['get_gchooks'] = self.get_gchooks
-
-PyPyTarget().interface(globals())
+eval(compile(pypy_target, '', 'exec'))
 
 debug("targetpypypypy loaded")
 

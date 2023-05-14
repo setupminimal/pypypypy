@@ -1,0 +1,33 @@
+diff -r 62eb0d5c7794 rpython/translator/goal/translate.py
+--- a/rpython/translator/goal/translate.py	Sun Dec 11 16:10:57 2022 -0500
++++ b/rpython/translator/goal/translate.py	Sun Jan 01 15:51:16 2023 -0500
+@@ -99,7 +99,7 @@
+         raise Exception("file %r is not a valid targetxxx.py." % (targetspec,))
+     return mod.__dict__
+ 
+-def parse_options_and_load_target():
++def parse_options_and_load_target(args=None):
+     opt_parser = optparse.OptionParser(usage="%prog [options] [target] [target-specific-options]",
+                                        prog="translate",
+                                        formatter=OptHelpFormatter(),
+@@ -112,7 +112,7 @@
+     translateconfig = Config(translate_optiondescr)
+     to_optparse(translateconfig, parser=opt_parser)
+ 
+-    options, args = opt_parser.parse_args()
++    options, args = opt_parser.parse_args(args=args)
+ 
+     # set goals and skipped_goals
+     reset = False
+@@ -214,9 +214,9 @@
+     for warning in config.get_warnings():
+         log.WARNING(warning)
+ 
+-def main():
++def main(args=None):
+     sys.setrecursionlimit(2000)  # PyPy can't translate within cpython's 1k limit
+-    targetspec_dic, translateconfig, config, args = parse_options_and_load_target()
++    targetspec_dic, translateconfig, config, args = parse_options_and_load_target(args=args)
+     from rpython.translator import translator
+     from rpython.translator import driver
+     from rpython.translator.tool.pdbplus import PdbPlusShow

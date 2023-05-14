@@ -12,9 +12,11 @@ makecompiler: makecompiler.py pypypypy
 	./pypypypy makecompiler.py
 	mv compiled makecompiler
 
-test: pypypypy
+test: pypypypy makecompiler
 	./pypypypy basic.py
 	./compiled
+	./makecompiler cat
+	./compiled 'this should be echoed'
 
 pypy/README.rst:
 	hg clone "https://foss.heptapod.net/pypy/pypy"

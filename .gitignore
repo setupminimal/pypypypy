@@ -1,2 +1,4 @@
 *.pyc
 pypy
+makecompiler
+pypypypy
