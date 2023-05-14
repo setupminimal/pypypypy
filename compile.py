@@ -152,28 +152,7 @@ def get_additional_entrypoints(space, w_initstdio):
 
 
 class PyPyTarget(object):
-
-    usage = SUPPRESS_USAGE
-
-    take_options = True
     space = None
-
-    def opt_parser(self, config):
-        parser = to_optparse(
-            config, useoptions=["objspace.*"], parserkwargs={"usage": self.usage}
-        )
-        return parser
-
-    def handle_config(self, config, translateconfig):
-        self.translateconfig = translateconfig
-        self.translateconfig.opt = "2"
-        # set up the objspace optimizations to '2'
-        from pypy.config.pypyoption import set_pypy_opt_level
-
-        set_pypy_opt_level(config, "2")
-
-    def print_help(self, config):
-        self.opt_parser(config).print_help()
 
     def get_additional_config_options(self):
         from pypy.config.pypyoption import pypy_optiondescription
@@ -184,12 +163,6 @@ class PyPyTarget(object):
         driver.exe_name = "OUTPUT_NAME"
 
         config = driver.config
-        parser = self.opt_parser(config)
-
-        parser.parse_args(args)
-
-        # expose the following variables to ease debugging
-        global space, entry_point
 
         from pypy.config.pypyoption import enable_allworkingmodules
 
@@ -214,12 +187,6 @@ class PyPyTarget(object):
 
         return self.get_entry_point(config)
 
-    def jitpolicy(self, driver):
-        from pypy.module.pypyjit.policy import PyPyJitPolicy
-        from pypy.module.pypyjit.hooks import pypy_hooks
-
-        return PyPyJitPolicy(pypy_hooks)
-
     def get_gchooks(self):
         from pypy.module.gc.hook import LowLevelGcHooks
 
@@ -239,12 +206,7 @@ class PyPyTarget(object):
 
     def interface(self, ns):
         for name in [
-            "take_options",
-            "handle_config",
-            "print_help",
             "target",
-            "jitpolicy",
-            "get_entry_point",
             "get_additional_config_options",
         ]:
             ns[name] = getattr(self, name)
