@@ -1,20 +1,17 @@
+all: compyle specializer
 
-# TODO -- still leaves unzipped pypy lying around
-# TODO add '-o' option to pypypypy
+compyle: compyle.py
+	pypy compyle.py compyle.py
 
-# Note: You can also build self-hosted, just by
-# running pypypypy targetpypypypy.py
-pypypypy: targetpypypypy.py
-	pypy targetpypypypy.py targetpypypypy.py
-	mv compiled pypypypy
+specializer: compyle
+	./compyle specializer.py
 
-makecompiler: makecompiler.py pypypypy
-	./pypypypy makecompiler.py
-	mv compiled makecompiler
+makecompiler: makecompiler.py
+	./compyle makecompiler.py
 
-test: pypypypy makecompiler
-	./pypypypy basic.py
-	./compiled
+test: compyle makecompiler
+	./compyle basic.py
+	./basic
 	./makecompiler cat
 	./compiled 'this should be echoed'
 

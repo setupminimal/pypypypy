@@ -7,7 +7,7 @@ import os
 template = r"""
 import py
 
-import os, sys, subprocess
+import os, sys
 from os.path import join
 
 import pypy
@@ -228,21 +228,26 @@ def hexify(s):
     return out
 
 
-print("Args: " + str(sys.argv))
+def compyle(source, out_name):
+    with open("targettmp.py", "w") as f:
+        f.write(
+            template.replace("HEXIFIED_SOURCE", hexify(source)).replace(
+                "OUTPUT_NAME", out_name
+            )
+        )
 
-if len(sys.argv) < 2:
-    print("Please supply the name of the script to compile")
-    sys.exit(1)
+    os.system("pypy ./pypy/rpython/bin/rpython --opt=2 targettmp")
 
-to_compile = sys.argv[1]
-out_name = to_compile[: to_compile.index(".")]
 
-with open(to_compile, "r") as f:
-    source = hexify(f.read())
+if __name__ == "__main__":
+    if len(sys.argv) < 2:
+        print("Please supply the name of the script to compile")
+        sys.exit(1)
 
-with open("targettmp.py", "w") as f:
-    f.write(
-        template.replace("HEXIFIED_SOURCE", source).replace("OUTPUT_NAME", out_name)
-    )
+    to_compile = sys.argv[1]
+    out_name = to_compile[: to_compile.index(".")]
 
-os.system("pypy ./pypy/rpython/bin/rpython --opt=2 targettmp")
+    with open(to_compile, "r") as f:
+        source = f.read()
+
+    compyle(source, out_name)

@@ -12,11 +12,11 @@
         name = "pypypypy";
         src = self;
         buildPhase = ''
-          make pypypypy
+          make
         '';
         installPhase = ''
           mkdir -p $out/bin
-          install -t $out/bin pypypypy
+          install -t $out/bin compyle specializer
           cp -R pypy $out/bin/pypy
         '';
         buildInputs = [ mercurial pypy pkg-config gcc ];
