@@ -16,8 +16,5 @@ test: compyle makecompiler
 	./compiled 'this should be echoed'
 
 clean:
-	rm targetpypypypy-c || true
-	rm pypy.zip || true
-	rm compiled || true
-	rm pypypypy-stage* || true
-	rm *.pyc || true
+	rm -f compyle specializer basic makecompiler compiled compiled.py
+	rm -f targettmp.py *.pyc pypy.zip

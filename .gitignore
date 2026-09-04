@@ -1,5 +1,10 @@
 *.pyc
+compyle
+specializer
+basic
 makecompiler
-pypypypy
+compiled
+compiled.py
+targettmp.py
 pypy.zip
 pypy/rpython/_cache

@@ -222,7 +222,7 @@ def hexify(s):
     digits = "0123456789ABCDEF"
     out = ""
     for c in s:
-        hi = ord(c) / 16
+        hi = ord(c) // 16
         lo = ord(c) % 16
         out += digits[hi] + digits[lo]
     return out

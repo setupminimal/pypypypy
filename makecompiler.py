@@ -75,8 +75,8 @@ eval(compile(interpreters[0], '', 'exec'))
 main(interpreters + sys.argv[1:])
 """
 
-with open("compiler.py", "w") as f:
+with open("compiled.py", "w") as f:
     f.write(template.replace("INTERPRETERS", interpreters))
 
-os.system("./pypypypy compiler.py")
-os.system("rm compiler.py")
+os.system("./compyle compiled.py")
+os.system("rm compiled.py")
