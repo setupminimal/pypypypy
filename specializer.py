@@ -2,7 +2,7 @@
 
 """
 
-Compiler_py: (interpreter in python) -> (interpreter as native executable)
+Compiler.py: (interpreter in python) -> (interpreter as native executable)
 Specializer: (interpreter in python) -> (compiler as native executable)
 
 Note: The interpreter should be importable without side effects,
