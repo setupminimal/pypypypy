@@ -6,14 +6,17 @@ compyle: compyle.py
 specializer: compyle
 	./compyle specializer.py
 
-makecompiler: makecompiler.py
+makecompiler: compyle makecompiler.py
 	./compyle makecompiler.py
 
-test: compyle makecompiler
+test: compyle specializer makecompiler
 	./compyle basic.py
 	./basic
 	./makecompiler cat
 	./compiled 'this should be echoed'
+	./specializer ./interpreters/forth.py
+	./forth ./interpreters/cat.forth
+	./cat 'this should be echoed'
 
 clean:
 	rm -f compyle specializer basic makecompiler compiled compiled.py

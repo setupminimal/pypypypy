@@ -24,5 +24,9 @@ def main(args=sys.argv):
             print("FORTH ERROR")
 
 
+def interpret(source):
+    main([sys.argv[0], source] + sys.argv[1:])
+
+
 if __name__ == "__main__":
     main()

@@ -12,9 +12,11 @@ and define a function interpret(source).
 
 import sys
 import compyle
+import os
 
 template = r"""
 import sys
+import os
 import compyle
 import base64
 
@@ -22,7 +24,8 @@ if len(sys.argv) < 2:
     print("Please supply the name of the program to compile")
     sys.exit(1)
 
-out_name = sys.argv[1][: sys.argv[1].index(".")]
+out_name = os.path.basename(sys.argv[1])
+out_name = out_name[: out_name.index(".")]
 
 with open(sys.argv[1], 'r') as f:
     program = f.read()
@@ -51,7 +54,8 @@ if __name__ == "__main__":
         sys.exit(1)
 
     to_specialize = sys.argv[1]
-    out_name = to_specialize[: to_specialize.index(".")]
+    out_name = os.path.basename(to_specialize)
+    out_name = out_name[: out_name.index(".")]
 
     with open(to_specialize, "r") as f:
         source = f.read()
