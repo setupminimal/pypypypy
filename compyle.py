@@ -3,6 +3,8 @@
 from __future__ import print_function
 import sys
 import os
+import shutil
+import tempfile
 
 template = r"""
 import py
@@ -234,20 +236,36 @@ def hexify(s):
 
 
 def compyle(source, out_name):
-    with open("targettmp.py", "w") as f:
-        print("Encoding")
-        hxs = hexify(source)
-        print("Templating")
-        tr = template.replace("HEXIFIED_SOURCE", hxs)
-        tr = tr.replace("OUTPUT_NAME", out_name)
-        print("Writing")
-        f.write(
-            tr
-        )
+    # rpython's own build/session state (udir) already lives under the OS
+    # temp dir and is isolated per-process, but it hardcodes the *name* of
+    # the target script it loads, so concurrent invocations sharing a
+    # directory would otherwise clobber each other's target script. Giving
+    # each invocation its own temp directory for that script fixes this.
+    #
+    # Note: rpython's create_exe() always drops the compiled binary at
+    # ./<out_name> relative to the actual cwd, ignoring any directory
+    # component we might pass, so we must not os.chdir() here.
+    tmpdir = tempfile.mkdtemp(prefix="compyle-")
+    try:
+        target = os.path.join(tmpdir, "target.py")
+        with open(target, "w") as f:
+            print("Encoding")
+            hxs = hexify(source)
+            print("Templating")
+            tr = template.replace("HEXIFIED_SOURCE", hxs)
+            tr = tr.replace("OUTPUT_NAME", out_name)
+            print("Writing")
+            f.write(
+                tr
+            )
 
-    print("Compiling")
-    # TODO: investigate --opt=size and --opt=jit as alternatives
-    os.system("pypy ./pypy/rpython/bin/rpython --opt=2 targettmp")
+        print("Compiling")
+        # TODO: investigate --opt=size and --opt=jit as alternatives
+        os.system(
+            'pypy ./pypy/rpython/bin/rpython --opt=2 "%s"' % target[: -len(".py")]
+        )
+    finally:
+        shutil.rmtree(tmpdir, ignore_errors=True)
 
 
 if __name__ == "__main__":
@@ -256,7 +274,7 @@ if __name__ == "__main__":
         sys.exit(1)
 
     to_compile = sys.argv[1]
-    out_name = to_compile[: to_compile.index(".")]
+    out_name = os.path.splitext(os.path.basename(to_compile))[0]
 
     with open(to_compile, "r") as f:
         source = f.read()
