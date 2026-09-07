@@ -168,14 +168,11 @@ class PyPyTarget(object):
 
         from pypy.config.pypyoption import enable_allworkingmodules
 
-        # TODO: check if allworkingmodules is really needed
-        # (May be able to specialize set of compiled modules based on what is needed by target program)
         enable_allworkingmodules(config)
         config.translation.suggest(check_str_without_nul=True)
         config.translation.output = "OUTPUT_NAME"
         config.translation.suggest(shared=False)
         config.translation.backendopt.suggest(remove_asserts=True)
-        # TODO: investigate/justify thread/continuation settings
         config.translation.thread = True
         config.translation.continuation = True
         config.translation.lto = True
@@ -260,7 +257,6 @@ def compyle(source, out_name):
             )
 
         print("Compiling")
-        # TODO: investigate --opt=size and --opt=jit as alternatives
         os.system(
             'pypy ./pypy/rpython/bin/rpython --opt=2 "%s"' % target[: -len(".py")]
         )
